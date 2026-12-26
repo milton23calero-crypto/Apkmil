@@ -1,18 +1,37 @@
-name: Generar APK Miltonapp
+name: Generar APK
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [ "main" ]
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Descargar proyecto
         uses: actions/checkout@v4
+
+      - name: Descomprimir proyecto
+        run: |
+          shopt -s nullglob nocaseglob
+          zips=(MiEnergia*.zip)
+          [ ${#zips[@]} -gt 0 ] || zips=(*.zip)
+          mkdir -p "$RUNNER_TEMP/src"
+          if [ ${#zips[@]} -gt 0 ]; then
+            zip=$(printf '%s\n' "${zips[@]}" | sort -V | tail -n 1)
+            echo "Usando: $zip"
+            unzip -oq "$zip" -d "$RUNNER_TEMP/src"
+          else
+            cp -r . "$RUNNER_TEMP/src"
+          fi
+          settings=$(find "$RUNNER_TEMP/src" -name 'settings.gradle*' | head -n 1)
+          if [ -z "$settings" ]; then
+            echo "::error::No se encontro el proyecto. Sube el zip completo al repositorio."
+            ls -la
+            exit 1
+          fi
+          echo "PROYECTO=$(dirname "$settings")" >> "$GITHUB_ENV"
 
       - name: Instalar Java
         uses: actions/setup-java@v4
@@ -20,22 +39,16 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Descomprimir proyecto
-        run: |
-          unzip -o Miltonapp_Android_Completo.zip -d proyecto
-          cp -r proyecto/app .
-          mkdir -p .github/workflows
-
       - name: Instalar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
 
       - name: Compilar APK
-        run: gradle assembleDebug
+        run: gradle -p "$PROYECTO" assembleDebug --stacktrace
 
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
-          name: Miltonapp-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: APK
+          path: ${{ env.PROYECTO }}/app/build/outputs/apk/debug/app-debug.apk
